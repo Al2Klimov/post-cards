@@ -108,18 +108,67 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+/// A name word and its optional parenthesized part, e.g. "Kravtsova (Favorskaya)".
+struct Word(String, Option<String>);
+
+impl Word {
+    fn full(&self) -> String {
+        match &self.1 {
+            Some(alt) => format!("{} ({alt})", self.0),
+            None => self.0.clone(),
+        }
+    }
+}
+
+/// Split a name into words; a single-word "(...)" group stays with the preceding word; multi-word groups are dropped.
+fn split_name(name: &str) -> Vec<Word> {
+    let mut words: Vec<Word> = Vec::new();
+    let mut rest = name.trim();
+    while !rest.is_empty() {
+        if let Some(inner) = rest.strip_prefix('(') {
+            let (alt, tail) = match inner.find(')') {
+                Some(i) => (&inner[..i], &inner[i + 1..]),
+                None => (inner, ""),
+            };
+            let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+            match words.last_mut() {
+                _ if alt.contains(' ') => {}
+                Some(w) if w.1.is_none() && !alt.is_empty() => w.1 = Some(alt),
+                _ if !alt.is_empty() => words.push(Word(format!("({alt})"), None)),
+                _ => {}
+            }
+            rest = tail.trim_start();
+        } else {
+            let end = rest
+                .find(|c: char| c.is_whitespace() || c == '(')
+                .unwrap_or(rest.len());
+            words.push(Word(rest[..end].to_string(), None));
+            rest = rest[end..].trim_start();
+        }
+    }
+    words
+}
+
 pub fn compose_post(row: &Row, address: &str) -> String {
     let t = crate::translit::transliterate(&row.name);
-    let parts: Vec<&str> = t.split_whitespace().collect();
+    let parts = split_name(&t);
     let (name, full_name) = match parts.as_slice() {
         [family, given, patronymic, ..] => {
-            let initial = patronymic.chars().next().unwrap_or_default();
+            let initial = patronymic.0.chars().next().unwrap_or_default();
+            let initial = match &patronymic.1 {
+                Some(alt) => format!("{initial}. ({alt})"),
+                None => format!("{initial}."),
+            };
             (
-                format!("{given} {family}"),
-                format!("{given} {initial}. {family}"),
+                format!("{} {}", given.0, family.0),
+                format!("{} {initial} {}", given.full(), family.full()),
             )
         }
-        [family, given] => (format!("{given} {family}"), format!("{given} {family}")),
+        [family, given] => (
+            format!("{} {}", given.0, family.0),
+            format!("{} {}", given.full(), family.full()),
+        ),
+        [only] => (only.0.clone(), only.full()),
         _ => (t.clone(), t.clone()),
     };
     let q = row
@@ -215,6 +264,18 @@ mod tests {
         let p = post_for("Щёлоков Юрий Щербакович");
         assert!(p.starts_with("Join me and wish Yuriy S. Schyolokov, #politicalPrisoner"));
         let p = post_for("Иванов Иван Юрьевич");
+        assert!(p.starts_with("Join me and wish Ivan Y. Ivanov, #politicalPrisoner"));
+        assert!(p.contains("Learn more about Ivan Ivanov:\n"));
+    }
+
+    #[test]
+    fn post_parenthesized_parts() {
+        let p = post_for("Кравцова (Фаворская) Антонина Юрьевна");
+        assert!(p.starts_with(
+            "Join me and wish Antonina Y. Kravtsova (Favorskaya), #politicalPrisoner"
+        ));
+        assert!(p.contains("Learn more about Antonina Kravtsova:\n"));
+        let p = post_for("Иванов (Петров Сидоров) Иван Юрьевич");
         assert!(p.starts_with("Join me and wish Ivan Y. Ivanov, #politicalPrisoner"));
         assert!(p.contains("Learn more about Ivan Ivanov:\n"));
     }
