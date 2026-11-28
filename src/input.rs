@@ -120,7 +120,7 @@ impl Word {
     }
 }
 
-/// Split a name into words; a "(...)" group (possibly multi-word) stays with the preceding word.
+/// Split a name into words; a single-word "(...)" group stays with the preceding word; multi-word groups are dropped.
 fn split_name(name: &str) -> Vec<Word> {
     let mut words: Vec<Word> = Vec::new();
     let mut rest = name.trim();
@@ -132,6 +132,7 @@ fn split_name(name: &str) -> Vec<Word> {
             };
             let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
             match words.last_mut() {
+                _ if alt.contains(' ') => {}
                 Some(w) if w.1.is_none() && !alt.is_empty() => w.1 = Some(alt),
                 _ if !alt.is_empty() => words.push(Word(format!("({alt})"), None)),
                 _ => {}
@@ -275,7 +276,7 @@ mod tests {
         ));
         assert!(p.contains("Learn more about Antonina Kravtsova:\n"));
         let p = post_for("Иванов (Петров Сидоров) Иван Юрьевич");
-        assert!(p.starts_with("Join me and wish Ivan Y. Ivanov (Petrov Sidorov),"));
+        assert!(p.starts_with("Join me and wish Ivan Y. Ivanov, #politicalPrisoner"));
         assert!(p.contains("Learn more about Ivan Ivanov:\n"));
     }
 }
