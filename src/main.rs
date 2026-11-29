@@ -30,6 +30,27 @@ fn yes_no(stdin: &mut impl BufRead, msg: &str) -> Result<bool, String> {
     }
 }
 
+#[derive(PartialEq)]
+enum Match {
+    Post,
+    Ask,
+    No,
+}
+
+fn address_match(stdin: &mut impl BufRead) -> Result<Match, String> {
+    loop {
+        match prompt(stdin, "Is this the address? (y=post/n/?=ask) ")?
+            .to_lowercase()
+            .as_str()
+        {
+            "y" | "yes" => return Ok(Match::Post),
+            "n" | "no" => return Ok(Match::No),
+            "?" => return Ok(Match::Ask),
+            _ => {}
+        }
+    }
+}
+
 fn login(stdin: &mut impl BufRead) -> Result<api::Client, String> {
     if let Some(c) = store::load_credentials()
         && let Some(token) = &c.access_token
@@ -85,17 +106,20 @@ fn run() -> Result<(), String> {
 
     for row in &rows {
         println!("\n=== {} ===", row.name);
-        let address = loop {
+        let (address, ask) = loop {
             let mut found = None;
             for i in input::rank_addresses(&row.name, &addresses) {
                 println!("\n{}\n", addresses[i]);
-                if yes_no(&mut stdin, "Is this the address?")? {
-                    found = Some(i);
-                    break;
+                match address_match(&mut stdin)? {
+                    Match::No => {}
+                    m => {
+                        found = Some((i, m == Match::Ask));
+                        break;
+                    }
                 }
             }
             match found {
-                Some(i) => break addresses.remove(i),
+                Some((i, ask)) => break (addresses.remove(i), ask),
                 None => addresses = read_addresses(&mut stdin)?,
             }
         };
@@ -113,9 +137,12 @@ fn run() -> Result<(), String> {
             }
             None => "now".to_string(),
         };
-        if !yes_no(&mut stdin, &format!("Post this at {when}?"))? {
+        if ask && !yes_no(&mut stdin, &format!("Post this at {when}?"))? {
             addresses.push(address);
             continue;
+        }
+        if !ask {
+            println!("Posting at {when}.");
         }
         client.post(&text, at)?;
         last = Some(at.unwrap_or(now));
