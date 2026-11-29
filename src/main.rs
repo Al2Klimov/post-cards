@@ -17,19 +17,6 @@ fn prompt(stdin: &mut impl BufRead, msg: &str) -> Result<String, String> {
     Ok(s.trim().to_string())
 }
 
-fn yes_no(stdin: &mut impl BufRead, msg: &str) -> Result<bool, String> {
-    loop {
-        match prompt(stdin, &format!("{msg} (y/n) "))?
-            .to_lowercase()
-            .as_str()
-        {
-            "y" | "yes" => return Ok(true),
-            "n" | "no" => return Ok(false),
-            _ => {}
-        }
-    }
-}
-
 #[derive(PartialEq)]
 enum Match {
     Post,
@@ -140,7 +127,12 @@ fn run() -> Result<(), String> {
                 None => addresses = read_addresses(&mut stdin)?,
             }
         };
-        let text = input::compose_post(row, &address);
+        let mut names: Option<(String, String)> = None;
+        let compose = |names: &Option<(String, String)>| match names {
+            Some((f, n)) => input::compose_post_with(row, &address, f, n),
+            None => input::compose_post(row, &address),
+        };
+        let mut text = compose(&names);
         println!("\n{text}\n");
         let now = SystemTime::now();
         let at = schedule::next_time(now, last, x);
@@ -154,9 +146,36 @@ fn run() -> Result<(), String> {
             }
             None => "now".to_string(),
         };
-        if ask && !yes_no(&mut stdin, &format!("Post this at {when}?"))? {
-            addresses.push(address);
-            continue;
+        if ask {
+            let post = loop {
+                match prompt(&mut stdin, &format!("Post this at {when}? (y/n/r=rename) "))?
+                    .to_lowercase()
+                    .as_str()
+                {
+                    "y" | "yes" => break true,
+                    "n" | "no" => break false,
+                    "r" => {
+                        println!("\n{}", translit::transliterate(&row.name));
+                        let (def_full, _) = input::default_names(row);
+                        let full = prompt(&mut stdin, "Full name in post: ")?;
+                        let full = if full.is_empty() { def_full } else { full };
+                        let short = prompt(&mut stdin, "Short name in post: ")?;
+                        let short = if short.is_empty() {
+                            full.clone()
+                        } else {
+                            short
+                        };
+                        names = Some((full, short));
+                        text = compose(&names);
+                        println!("\n{text}\n");
+                    }
+                    _ => {}
+                }
+            };
+            if !post {
+                addresses.push(address);
+                continue;
+            }
         }
         if !ask {
             println!("Posting at {when}.");
