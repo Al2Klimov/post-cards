@@ -34,18 +34,21 @@ fn yes_no(stdin: &mut impl BufRead, msg: &str) -> Result<bool, String> {
 enum Match {
     Post,
     Ask,
+    All,
     No,
 }
 
-fn address_match(stdin: &mut impl BufRead) -> Result<Match, String> {
+fn address_match(stdin: &mut impl BufRead, pct: Option<i64>) -> Result<Match, String> {
+    let q = match pct {
+        Some(p) => format!("Is this the address? (y=post/n/?=ask/a={p}%) "),
+        None => "Is this the address? (y=post/n/?=ask) ".to_string(),
+    };
     loop {
-        match prompt(stdin, "Is this the address? (y=post/n/?=ask) ")?
-            .to_lowercase()
-            .as_str()
-        {
+        match prompt(stdin, &q)?.to_lowercase().as_str() {
             "y" | "yes" => return Ok(Match::Post),
             "n" | "no" => return Ok(Match::No),
             "?" => return Ok(Match::Ask),
+            "a" if pct.is_some() => return Ok(Match::All),
             _ => {}
         }
     }
@@ -104,15 +107,29 @@ fn run() -> Result<(), String> {
     let (mut last, scheduled) = client.queue()?;
     let x = schedule::interval_for(scheduled + rows.len());
 
+    let mut auto: Option<i64> = None;
     for row in &rows {
         println!("\n=== {} ===", row.name);
         let (address, ask) = loop {
             let mut found = None;
             for i in input::rank_addresses(&row.name, &addresses) {
                 println!("\n{}\n", addresses[i]);
-                match address_match(&mut stdin)? {
+                let pct = input::is_plain_name(&row.name)
+                    .then(|| input::match_percent(&row.name, &addresses[i]));
+                if let (Some(p), Some(t)) = (pct, auto)
+                    && p >= t
+                {
+                    found = Some((i, false));
+                    break;
+                }
+                match address_match(&mut stdin, pct)? {
                     Match::No => {}
                     m => {
+                        if m == Match::All
+                            && let Some(p) = pct
+                        {
+                            auto = Some(auto.map_or(p, |a| a.min(p)));
+                        }
                         found = Some((i, m == Match::Ask));
                         break;
                     }

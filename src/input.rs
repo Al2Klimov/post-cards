@@ -104,6 +104,21 @@ pub fn rank_addresses(name: &str, addresses: &[String]) -> Vec<usize> {
     idx
 }
 
+/// Name consists of plain 2 or 3 words, without parentheses etc.
+pub fn is_plain_name(name: &str) -> bool {
+    let n = name.split_whitespace().count();
+    (2..=3).contains(&n) && name.chars().all(|c| c.is_alphabetic() || c.is_whitespace())
+}
+
+/// Approximate share of the name found in the address, in percent of the name's length.
+pub fn match_percent(name: &str, address: &str) -> i64 {
+    let len = name.chars().count() as i64;
+    if len == 0 {
+        return 0;
+    }
+    (address.chars().count() as i64 - levenshtein(name, address) as i64) * 100 / len
+}
+
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
@@ -213,6 +228,17 @@ mod tests {
     fn lev() {
         assert_eq!(levenshtein("kitten", "sitting"), 3);
         assert_eq!(levenshtein("", "abc"), 3);
+    }
+
+    #[test]
+    fn plain_and_percent() {
+        assert!(is_plain_name("Иван Иванов"));
+        assert!(is_plain_name("Иванов Иван Юрьевич"));
+        assert!(!is_plain_name("Иванов"));
+        assert!(!is_plain_name("Иванов (Петров) Иван"));
+        assert!(!is_plain_name("a b c d"));
+        assert_eq!(match_percent("Иван Иванов", "Иван Иванов, 1990"), 100);
+        assert_eq!(match_percent("ab cd", "xxxx"), -20);
     }
 
     #[test]
