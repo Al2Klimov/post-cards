@@ -164,7 +164,8 @@ fn split_name(name: &str) -> Vec<Word> {
     words
 }
 
-pub fn compose_post(row: &Row, address: &str) -> String {
+/// Default (full name, short name) representations used in the post.
+pub fn default_names(row: &Row) -> (String, String) {
     let t = crate::translit::transliterate(&row.name);
     let parts = split_name(&t);
     let (name, full_name) = match parts.as_slice() {
@@ -186,6 +187,15 @@ pub fn compose_post(row: &Row, address: &str) -> String {
         [only] => (only.0.clone(), only.full()),
         _ => (t.clone(), t.clone()),
     };
+    (full_name, name)
+}
+
+pub fn compose_post(row: &Row, address: &str) -> String {
+    let (full_name, name) = default_names(row);
+    compose_post_with(row, address, &full_name, &name)
+}
+
+pub fn compose_post_with(row: &Row, address: &str, full_name: &str, name: &str) -> String {
     let q = row
         .name
         .split_whitespace()
@@ -259,6 +269,19 @@ mod tests {
         assert!(p.starts_with("Join me and wish Georgiy S. Azat'yan, #politicalPrisoner of #Russia, a #happyBirthday! (Oct 10) #Ukraine\n\n"));
         assert!(p.contains("like I did:\n\nADDR\n\nLearn more about Georgiy Azat'yan:\n"));
         assert!(p.ends_with("?q=%D0%90%D0%B7%D0%B0%D1%82%D1%8C%D1%8F%D0%BD+%D0%93%D0%B5%D0%BE%D1%80%D0%B3%D0%B8%D0%B9+%D0%A1%D0%B0%D0%BC%D0%B2%D0%B5%D0%BB%D0%BE%D0%B2%D0%B8%D1%87"));
+    }
+
+    #[test]
+    fn post_with_custom_names() {
+        let r = Row {
+            month: 1,
+            day: 2,
+            name: "Иванов Иван".into(),
+            ukraine: false,
+        };
+        let p = compose_post_with(&r, "ADDR", "Vanya I.", "Vanya");
+        assert!(p.starts_with("Join me and wish Vanya I., #politicalPrisoner"));
+        assert!(p.contains("Learn more about Vanya:\n"));
     }
 
     fn post_for(name: &str) -> String {
